@@ -1,0 +1,155 @@
+@* Display Filters Tab - controls which captured packets are shown *@
+
+<div class="p-3">
+    <div class="card">
+        <div class="card-header fw-bold">Display OpCode Filters</div>
+        <div class="card-body">
+            <div class="row g-2">
+                <div class="col-auto">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="disALL"
+                               checked="@Filter.ShowAll"
+                               @onchange="e => SetShowAll((bool)e.Value!)" />
+                        <label class="form-check-label fw-bold text-primary" for="disALL">ALL</label>
+                    </div>
+                </div>
+                @foreach (var (label, opcode) in _opcodeOptions)
+                {
+                    <div class="col-auto">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="dis_@label"
+                                   checked="@Filter.VisibleOpcodes.Contains(opcode)"
+                                   @onchange="e => ToggleOpcode(opcode, (bool)e.Value!)" />
+                            <label class="form-check-label" for="dis_@label">@label</label>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <button class="btn btn-outline-secondary btn-sm mt-3" @onclick="ClearOpcodeFilters">
+                Reset to ALL
+            </button>
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header fw-bold">Address Filters (include only these addresses)</div>
+        <div class="card-body">
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="disAddAll"
+                       checked="@Filter.ShowAllAddresses"
+                       @onchange="e => SetShowAllAddresses((bool)e.Value!)" />
+                <label class="form-check-label fw-bold text-primary" for="disAddAll">Show All Addresses</label>
+            </div>
+
+            <div class="row g-2">
+                @for (int i = 0; i < 8; i++)
+                {
+                    int idx = i;
+                    var (enabled, address) = Filter.AddressFilters[idx];
+                    <div class="col-md-6 col-lg-3">
+                        <div class="input-group input-group-sm">
+                            <div class="input-group-text">
+                                <input class="form-check-input mt-0" type="checkbox"
+                                       checked="@enabled"
+                                       @onchange="e => SetAddressEnabled(idx, (bool)e.Value!)" />
+                            </div>
+                            <span class="input-group-text">Addr @(idx + 1)</span>
+                            <input type="number" class="form-control" min="0" max="4096"
+                                   value="@address"
+                                   @onchange="e => SetAddressValue(idx, int.TryParse(e.Value?.ToString(), out int v) ? v : 0)" />
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <button class="btn btn-outline-secondary btn-sm mt-3" @onclick="ClearAddresses">
+                Clear Address Filters
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public DisplayFilter Filter { get; set; } = new();
+    [Parameter] public EventCallback FilterChanged { get; set; }
+
+    private static readonly (string Label, byte OpCode)[] _opcodeOptions = new[]
+    {
+        ("B0", (byte)0xB0),
+        ("B1", (byte)0xB1),
+        ("B2", (byte)0xB2),
+        ("B4", (byte)0xB4),
+        ("B5", (byte)0xB5),
+        ("BB", (byte)0xBB),
+        ("BF", (byte)0xBF),
+        ("E5", (byte)0xE5),
+        ("E7", (byte)0xE7),
+        ("EE/EF", (byte)0xEE),
+    };
+
+    private void SetShowAll(bool value)
+    {
+        Filter.ShowAll = value;
+        if (value)
+            Filter.VisibleOpcodes.Clear();
+        NotifyChanged();
+    }
+
+    private void ToggleOpcode(byte opcode, bool enabled)
+    {
+        if (enabled)
+        {
+            Filter.VisibleOpcodes.Add(opcode);
+            Filter.ShowAll = false;
+        }
+        else
+        {
+            Filter.VisibleOpcodes.Remove(opcode);
+            if (Filter.VisibleOpcodes.Count == 0)
+                Filter.ShowAll = true;
+        }
+        NotifyChanged();
+    }
+
+    private void ClearOpcodeFilters()
+    {
+        Filter.ShowAll = true;
+        Filter.VisibleOpcodes.Clear();
+        NotifyChanged();
+    }
+
+    private void SetShowAllAddresses(bool value)
+    {
+        Filter.ShowAllAddresses = value;
+        NotifyChanged();
+    }
+
+    private void SetAddressEnabled(int idx, bool enabled)
+    {
+        var current = Filter.AddressFilters[idx];
+        Filter.AddressFilters[idx] = (enabled, current.Address);
+        if (enabled) Filter.ShowAllAddresses = false;
+        NotifyChanged();
+    }
+
+    private void SetAddressValue(int idx, int value)
+    {
+        var current = Filter.AddressFilters[idx];
+        Filter.AddressFilters[idx] = (current.Enabled, value);
+        NotifyChanged();
+    }
+
+    private void ClearAddresses()
+    {
+        Filter.ShowAllAddresses = true;
+        for (int i = 0; i < 8; i++)
+            Filter.AddressFilters[i] = (false, 0);
+        NotifyChanged();
+    }
+
+    private void NotifyChanged()
+    {
+        FilterChanged.InvokeAsync();
+    }
+}

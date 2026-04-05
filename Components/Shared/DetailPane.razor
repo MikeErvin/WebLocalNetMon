@@ -1,0 +1,44 @@
+@inject IPacketDecoderService Decoder
+
+<div class="h-100 overflow-auto p-2" style="font-family: 'Courier New', monospace; font-size: 12px; background: #1e1e1e; color: #d4d4d4;">
+    @if (SelectedPacket == null)
+    {
+        <span class="text-secondary">Select a packet to see details.</span>
+    }
+    else
+    {
+        <div class="mb-1">
+            <span class="text-warning">Packet Number = @SelectedPacket.SequenceNumber</span>
+        </div>
+        <div class="mb-1">
+            <span>Date/Time = @SelectedPacket.Timestamp.ToString("MM/dd/yyyy HH:mm:ss.fff")</span>
+        </div>
+        <div class="mb-2">
+            <span>Hex = @SelectedPacket.HexString</span>
+        </div>
+        <hr class="border-secondary my-1" />
+        @foreach (var entry in _decodeEntries)
+        {
+            <div class="@entry.CssClass">@entry.Text</div>
+        }
+    }
+</div>
+
+@code {
+    private LocoNetPacket? _lastPacket;
+    private List<DecodeEntry> _decodeEntries = new();
+
+    [Parameter]
+    public LocoNetPacket? SelectedPacket { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (SelectedPacket != _lastPacket)
+        {
+            _lastPacket = SelectedPacket;
+            _decodeEntries = SelectedPacket != null
+                ? Decoder.DecodePacketDetail(SelectedPacket.RawBytes)
+                : new List<DecodeEntry>();
+        }
+    }
+}

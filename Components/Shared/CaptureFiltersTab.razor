@@ -1,0 +1,127 @@
+@* Capture Filters Tab - controls which packets are captured *@
+
+<div class="p-3">
+    <div class="card">
+        <div class="card-header fw-bold">Include Filters (which OpCodes to capture)</div>
+        <div class="card-body">
+            <div class="row g-2">
+                <div class="col-auto">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="capALL"
+                               checked="@Filter.IncludeAll"
+                               @onchange="e => SetIncludeAll((bool)e.Value!)" />
+                        <label class="form-check-label fw-bold text-primary" for="capALL">ALL</label>
+                    </div>
+                </div>
+                @foreach (var (label, opcode) in _opcodeOptions)
+                {
+                    <div class="col-auto">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="cap_@label"
+                                   checked="@Filter.IncludedOpcodes.Contains(opcode)"
+                                   @onchange="e => ToggleOpcode(opcode, (bool)e.Value!)" />
+                            <label class="form-check-label" for="cap_@label">@label</label>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <button class="btn btn-outline-secondary btn-sm mt-3" @onclick="ClearFilters">
+                Reset to ALL
+            </button>
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header fw-bold">Exclude Filters</div>
+        <div class="card-body">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="capA0exclude"
+                       @bind="Filter.ExcludeA0"
+                       @bind:after="NotifyChanged" />
+                <label class="form-check-label" for="capA0exclude">
+                    Exclude A0 (SET SLOT speed) packets
+                </label>
+            </div>
+
+            <button class="btn btn-outline-secondary btn-sm mt-2" @onclick="ClearExclude">
+                Clear Exclude
+            </button>
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header fw-bold">Address Options</div>
+        <div class="card-body">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="useIBit"
+                       @bind="Filter.UseIBitForB2Address"
+                       @bind:after="NotifyChanged" />
+                <label class="form-check-label" for="useIBit">
+                    Use I-bit for B2 address calculation
+                </label>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public CaptureFilter Filter { get; set; } = new();
+    [Parameter] public EventCallback FilterChanged { get; set; }
+
+    private static readonly (string Label, byte OpCode)[] _opcodeOptions = new[]
+    {
+        ("B0", (byte)0xB0),
+        ("B1", (byte)0xB1),
+        ("B2", (byte)0xB2),
+        ("B4", (byte)0xB4),
+        ("B5", (byte)0xB5),
+        ("BB", (byte)0xBB),
+        ("BF", (byte)0xBF),
+        ("E5", (byte)0xE5),
+        ("E7", (byte)0xE7),
+        ("EE/EF", (byte)0xEE),
+    };
+
+    private void SetIncludeAll(bool value)
+    {
+        Filter.IncludeAll = value;
+        if (value)
+            Filter.IncludedOpcodes.Clear();
+        NotifyChanged();
+    }
+
+    private void ToggleOpcode(byte opcode, bool enabled)
+    {
+        if (enabled)
+        {
+            Filter.IncludedOpcodes.Add(opcode);
+            Filter.IncludeAll = false;
+        }
+        else
+        {
+            Filter.IncludedOpcodes.Remove(opcode);
+            if (Filter.IncludedOpcodes.Count == 0)
+                Filter.IncludeAll = true;
+        }
+        NotifyChanged();
+    }
+
+    private void ClearFilters()
+    {
+        Filter.IncludeAll = true;
+        Filter.IncludedOpcodes.Clear();
+        NotifyChanged();
+    }
+
+    private void ClearExclude()
+    {
+        Filter.ExcludeA0 = false;
+        NotifyChanged();
+    }
+
+    private void NotifyChanged()
+    {
+        FilterChanged.InvokeAsync();
+    }
+}

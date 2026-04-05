@@ -1,0 +1,91 @@
+@page "/"
+@rendermode InteractiveServer
+@inject ISerialPortService SerialPortService
+@inject IFilterService FilterService
+@inject IPacketDecoderService Decoder
+
+<PageTitle>LocoNetMon</PageTitle>
+
+<div class="d-flex flex-column" style="height: calc(100vh - 52px);">
+
+    <!-- Tab navigation -->
+    <ul class="nav nav-tabs px-2 pt-2 flex-shrink-0" id="mainTabs">
+        @foreach (var tab in _tabs)
+        {
+            <li class="nav-item">
+                <button class="nav-link @(tab == _activeTab ? "active" : "")"
+                        @onclick="() => _activeTab = tab">
+                    @tab
+                </button>
+            </li>
+        }
+    </ul>
+
+    <!-- Tab content -->
+    <div class="flex-grow-1 overflow-hidden">
+        @if (_activeTab == "Setup")
+        {
+            <div class="h-100 overflow-auto">
+                <SetupTab OnPacketsLoaded="OnPacketsLoaded" />
+            </div>
+        }
+        else if (_activeTab == "Capture Filters")
+        {
+            <div class="h-100 overflow-auto">
+                <CaptureFiltersTab Filter="_captureFilter" FilterChanged="StateHasChanged" />
+            </div>
+        }
+        else if (_activeTab == "Display Filters")
+        {
+            <div class="h-100 overflow-auto">
+                <DisplayFiltersTab Filter="_displayFilter" FilterChanged="StateHasChanged" />
+            </div>
+        }
+        else if (_activeTab == "Display")
+        {
+            <div class="d-flex flex-column h-100">
+                <div style="height: 70%; min-height: 0;">
+                    <CaptureWindow @ref="_captureWindow"
+                                   CaptureFilter="_captureFilter"
+                                   DisplayFilter="_displayFilter"
+                                   SelectedPacket="_selectedPacket"
+                                   PacketSelected="OnPacketSelected"
+                                   LoadedPackets="_loadedPackets" />
+                </div>
+                <div class="border-top" style="height: 30%; min-height: 0;">
+                    <DetailPane SelectedPacket="_selectedPacket" />
+                </div>
+            </div>
+        }
+        else if (_activeTab == "PPV")
+        {
+            <div class="h-100">
+                <PpvTab />
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private string[] _tabs = { "Setup", "Capture Filters", "Display Filters", "Display", "PPV" };
+    private string _activeTab = "Setup";
+
+    private CaptureFilter _captureFilter = new();
+    private DisplayFilter _displayFilter = new();
+    private LocoNetPacket? _selectedPacket;
+    private CaptureWindow? _captureWindow;
+    private List<(DateTime Timestamp, byte[] Data)>? _loadedPackets;
+
+    private void OnPacketSelected(LocoNetPacket packet)
+    {
+        _selectedPacket = packet;
+        StateHasChanged();
+    }
+
+    private void OnPacketsLoaded(List<(DateTime, byte[])> packets)
+    {
+        _loadedPackets = packets;
+        _activeTab = "Display";
+        StateHasChanged();
+    }
+}

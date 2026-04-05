@@ -1,0 +1,30 @@
+/* LocoNetMon application styles */
+
+html, body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+}
+
+/* Make tables in capture window use monospace */
+.capture-table {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 12px;
+}
+
+/* Sticky header in scrollable tables */
+.sticky-header th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #212529;
+}
+
+/* Dark detail pane */
+.detail-pane {
+    background-color: #1e1e1e;
+    color: #d4d4d4;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 12px;
+}

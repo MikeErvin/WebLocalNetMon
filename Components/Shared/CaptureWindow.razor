@@ -1,0 +1,138 @@
+@implements IDisposable
+@inject ISerialPortService SerialPortService
+@inject IFilterService FilterService
+@inject IPacketDecoderService Decoder
+@inject IPacketParserService Parser
+
+<div class="d-flex flex-column h-100">
+    <div class="d-flex align-items-center gap-2 px-2 py-1 border-bottom bg-light">
+        <span class="fw-bold small">Captured Packets: @_packets.Count</span>
+        <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="ClearPackets">Clear</button>
+    </div>
+
+    <div class="overflow-auto flex-grow-1" style="font-family: 'Courier New', monospace; font-size: 12px;">
+        <table class="table table-sm table-hover mb-0" style="min-width: 700px;">
+            <thead class="table-dark sticky-top">
+                <tr>
+                    <th style="width:70px" class="text-warning">#</th>
+                    <th style="width:180px">Timestamp</th>
+                    <th style="width:70px" class="text-danger">Address</th>
+                    <th style="width:90px" class="text-success">Status</th>
+                    <th>Hex Data</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var packet in _packets)
+                {
+                    var p = packet;
+                    <tr class="@(p == SelectedPacket ? "table-primary" : (p.IsError ? "table-danger" : ""))"
+                        @onclick="() => SelectPacket(p)"
+                        style="cursor:pointer">
+                        <td class="text-warning">@p.SequenceNumber</td>
+                        <td>@p.Timestamp.ToString("MM/dd/yyyy HH:mm:ss.fff")</td>
+                        <td class="text-danger">@(p.DestinationAddress.HasValue ? p.DestinationAddress.Value.ToString() : "")</td>
+                        <td class="text-success">@p.StatusText.Trim()</td>
+                        <td class="@(p.IsError ? "text-danger" : "")">@p.HexString</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    [Parameter] public CaptureFilter CaptureFilter { get; set; } = new();
+    [Parameter] public DisplayFilter DisplayFilter { get; set; } = new();
+    [Parameter] public LocoNetPacket? SelectedPacket { get; set; }
+    [Parameter] public EventCallback<LocoNetPacket> PacketSelected { get; set; }
+    [Parameter] public List<(DateTime Timestamp, byte[] Data)>? LoadedPackets { get; set; }
+
+    private List<LocoNetPacket> _packets = new();
+    private int _capturedSeq = 0;
+
+    protected override void OnInitialized()
+    {
+        SerialPortService.PacketReceived += OnPacketReceived;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (LoadedPackets != null && LoadedPackets.Count > 0)
+        {
+            _packets.Clear();
+            _capturedSeq = 0;
+            foreach (var (ts, data) in LoadedPackets)
+            {
+                AddPacket(ts, data);
+            }
+            LoadedPackets = null;
+        }
+    }
+
+    private void OnPacketReceived(object? sender, LocoNetPacket packet)
+    {
+        if (!FilterService.PassesCaptureFilter(packet.RawBytes, CaptureFilter))
+            return;
+
+        // Recalculate address with current I-bit setting
+        var (address, statusText, isError) = Decoder.DecodePacketSummary(packet.RawBytes, CaptureFilter.UseIBitForB2Address);
+        packet.DestinationAddress = address;
+        packet.StatusText = statusText;
+        packet.IsError = isError;
+
+        if (!FilterService.PassesDisplayFilter(packet.RawBytes, packet.DestinationAddress, DisplayFilter))
+            return;
+
+        InvokeAsync(() =>
+        {
+            _packets.Add(packet);
+            // Keep reasonable number of packets in memory
+            if (_packets.Count > 10000)
+                _packets.RemoveAt(0);
+            StateHasChanged();
+        });
+    }
+
+    private void AddPacket(DateTime ts, byte[] data)
+    {
+        if (!FilterService.PassesCaptureFilter(data, CaptureFilter))
+            return;
+
+        _capturedSeq++;
+        var (address, statusText, isError) = Decoder.DecodePacketSummary(data, CaptureFilter.UseIBitForB2Address);
+
+        var packet = new LocoNetPacket
+        {
+            SequenceNumber = _capturedSeq,
+            Timestamp = ts,
+            RawBytes = data,
+            HexString = Parser.ByteArrayToHexString(data),
+            DestinationAddress = address,
+            StatusText = statusText,
+            IsError = isError
+        };
+
+        if (!FilterService.PassesDisplayFilter(data, address, DisplayFilter))
+            return;
+
+        _packets.Add(packet);
+    }
+
+    private async Task SelectPacket(LocoNetPacket packet)
+    {
+        await PacketSelected.InvokeAsync(packet);
+    }
+
+    private void ClearPackets()
+    {
+        _packets.Clear();
+        _capturedSeq = 0;
+        SerialPortService.ResetCounters();
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        SerialPortService.PacketReceived -= OnPacketReceived;
+    }
+}

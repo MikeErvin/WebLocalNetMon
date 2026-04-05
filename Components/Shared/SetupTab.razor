@@ -1,0 +1,252 @@
+@inject ISerialPortService SerialPort
+@inject ISettingsService SettingsService
+@inject ICaptureFileService CaptureFile
+
+<div class="p-3">
+    <div class="row g-3">
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header fw-bold">Serial Port Configuration</div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">LocoNet COM Port</label>
+                        <select class="form-select" @bind="_locoNetPort">
+                            @foreach (var port in _availablePorts)
+                            {
+                                <option value="@port">@port</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Baud Rate</label>
+                        <select class="form-select" @bind="_baudRate">
+                            <option value="9600">9600</option>
+                            <option value="19200">19200</option>
+                            <option value="57600">57600</option>
+                            <option value="115200">115200</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">DCC COM Port</label>
+                        <select class="form-select" @bind="_dccPort">
+                            @foreach (var port in _availablePorts)
+                            {
+                                <option value="@port">@port</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-success" @onclick="StartCapture" disabled="@SerialPort.IsOpen">
+                            Start
+                        </button>
+                        <button class="btn btn-warning" @onclick="PauseCapture" disabled="@(!SerialPort.IsOpen)">
+                            Pause
+                        </button>
+                        <button class="btn btn-secondary" @onclick="RefreshPorts">
+                            Refresh Ports
+                        </button>
+                        <button class="btn btn-primary" @onclick="SaveSettings">
+                            Save Settings
+                        </button>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_errorMessage))
+                    {
+                        <div class="alert alert-danger mt-2">@_errorMessage</div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header fw-bold">Statistics</div>
+                <div class="card-body">
+                    <table class="table table-sm">
+                        <tbody>
+                            <tr>
+                                <td>Status</td>
+                                <td>
+                                    @if (SerialPort.IsOpen)
+                                    {
+                                        <span class="badge bg-success">Running</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary">Stopped</span>
+                                    }
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>Packets Received</td>
+                                <td><span class="fw-bold text-primary">@SerialPort.PacketsReceived</span></td>
+                            </tr>
+                            <tr>
+                                <td>Bytes Received</td>
+                                <td><span class="fw-bold">@SerialPort.BytesReceived</span></td>
+                            </tr>
+                            <tr>
+                                <td>Checksum Errors</td>
+                                <td><span class="fw-bold text-danger">@SerialPort.ChecksumErrors</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="RefreshStats">
+                        Refresh Stats
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mt-1">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header fw-bold">Capture File</div>
+                <div class="card-body">
+                    <div class="d-flex gap-2 align-items-center flex-wrap">
+                        <button class="btn btn-outline-primary btn-sm" @onclick="StartFileCapture" disabled="@CaptureFile.IsOpen">
+                            Open New Capture File
+                        </button>
+                        <button class="btn btn-outline-danger btn-sm" @onclick="StopFileCapture" disabled="@(!CaptureFile.IsOpen)">
+                            Close Capture File
+                        </button>
+                        <a href="/api/capture/download" class="btn btn-outline-success btn-sm">
+                            Download Capture
+                        </a>
+                        @if (CaptureFile.IsOpen)
+                        {
+                            <span class="badge bg-success">File Open</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">No File</span>
+                        }
+                    </div>
+
+                    <div class="mt-3">
+                        <label class="form-label">Load Capture File (.loc)</label>
+                        <InputFile OnChange="LoadCaptureFile" accept=".loc" class="form-control form-control-sm" />
+                    </div>
+                    @if (OnPacketsLoaded.HasDelegate && _loadedPackets.Count > 0)
+                    {
+                        <div class="mt-2 text-success small">Loaded @_loadedPackets.Count packets from file.</div>
+                    }
+                    @if (!string.IsNullOrEmpty(_loadError))
+                    {
+                        <div class="mt-2 alert alert-danger small">@_loadError</div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback<List<(DateTime, byte[])>> OnPacketsLoaded { get; set; }
+
+    private string[] _availablePorts = Array.Empty<string>();
+    private string _locoNetPort = "COM1";
+    private int _baudRate = 57600;
+    private string _dccPort = "COM2";
+    private string _errorMessage = string.Empty;
+    private string _loadError = string.Empty;
+    private List<(DateTime, byte[])> _loadedPackets = new();
+    private System.Threading.Timer? _statsTimer;
+
+    protected override void OnInitialized()
+    {
+        _availablePorts = SerialPort.GetAvailablePorts();
+        var settings = SettingsService.Settings;
+        _locoNetPort = settings.LocoNetComPort;
+        _baudRate = settings.BaudRate;
+        _dccPort = settings.DccComPort;
+
+        _statsTimer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null,
+            TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    private void StartCapture()
+    {
+        _errorMessage = string.Empty;
+        try
+        {
+            SerialPort.Open(_locoNetPort, _baudRate);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    private void PauseCapture()
+    {
+        SerialPort.Close();
+    }
+
+    private void RefreshPorts()
+    {
+        _availablePorts = SerialPort.GetAvailablePorts();
+    }
+
+    private void RefreshStats()
+    {
+        StateHasChanged();
+    }
+
+    private void SaveSettings()
+    {
+        var settings = new AppSettings
+        {
+            LocoNetComPort = _locoNetPort,
+            BaudRate = _baudRate,
+            DccComPort = _dccPort,
+            DefaultCaptureFileName = SettingsService.Settings.DefaultCaptureFileName,
+            DefaultPpvFileName = SettingsService.Settings.DefaultPpvFileName
+        };
+        SettingsService.Save(settings);
+    }
+
+    private void StartFileCapture()
+    {
+        var ms = new MemoryStream();
+        CaptureFile.BeginCapture(ms);
+    }
+
+    private void StopFileCapture()
+    {
+        CaptureFile.EndCapture();
+    }
+
+    private async Task LoadCaptureFile(InputFileChangeEventArgs e)
+    {
+        _loadError = string.Empty;
+        _loadedPackets.Clear();
+        try
+        {
+            using var stream = e.File.OpenReadStream(maxAllowedSize: 50 * 1024 * 1024);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            ms.Position = 0;
+
+            var packets = CaptureFile.ReadCaptureFile(ms).ToList();
+            _loadedPackets = packets.Select(p => (p.Timestamp, p.Data)).ToList();
+
+            if (OnPacketsLoaded.HasDelegate)
+                await OnPacketsLoaded.InvokeAsync(_loadedPackets);
+        }
+        catch (Exception ex)
+        {
+            _loadError = $"Error loading file: {ex.Message}";
+        }
+    }
+
+    public void Dispose()
+    {
+        _statsTimer?.Dispose();
+    }
+}
